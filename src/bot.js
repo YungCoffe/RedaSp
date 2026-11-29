@@ -62,6 +62,13 @@ function idValido(valor) {
     [...valor].every((c) => /[A-Za-z0-9_-]/.test(c));
 }
 
+function montarUsuario(bruto) {
+  const limpo = String(bruto || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const casada = /^(\d{6,12})([0-9A-Z])([A-Z]{2})$/.exec(limpo);
+  if (!casada) return null;
+  return casada[1].replace(/^0+/, '') + casada[2] + casada[3];
+}
+
 async function comPrazo(promessa) {
   let timer;
   try {
@@ -95,7 +102,7 @@ function painel() {
     content: [
       '**Redações — Sala do Futuro**',
       '',
-      '**Entrar** abre uma janela privada para RA, dígito, UF e senha. A senha não fica salva.',
+      '**Entrar** abre uma janela privada. Informe RA, dígito e UF juntos e a senha. Nada fica salvo.',
       '**Usar o sistema** mostra suas redações pendentes para escolher e gerar o texto com IA.',
       '**Sair** encerra a sua sessão e descarta os tokens.',
       '',
@@ -187,12 +194,9 @@ function modalLogin() {
   const modal = new ModalBuilder().setCustomId('login').setTitle('Entrar na Sala do Futuro');
   modal.addComponents(
     new ActionRowBuilder().addComponents(new TextInputBuilder()
-      .setCustomId('ra').setLabel('RA (somente números)').setStyle(TextInputStyle.Short)
-      .setMinLength(6).setMaxLength(12)),
-    new ActionRowBuilder().addComponents(new TextInputBuilder()
-      .setCustomId('digito').setLabel('Dígito').setStyle(TextInputStyle.Short).setMaxLength(2)),
-    new ActionRowBuilder().addComponents(new TextInputBuilder()
-      .setCustomId('uf').setLabel('UF').setStyle(TextInputStyle.Short).setMaxLength(2)),
+      .setCustomId('acesso').setLabel('RA + dígito + UF')
+      .setPlaceholder('ex.: 123456789XSP').setStyle(TextInputStyle.Short)
+      .setMinLength(9).setMaxLength(16)),
     new ActionRowBuilder().addComponents(new TextInputBuilder()
       .setCustomId('senha').setLabel('Senha SED').setStyle(TextInputStyle.Short).setMaxLength(256)),
   );
@@ -214,15 +218,13 @@ async function iniciarLogin(interaction) {
 
 async function modalLoginEnvio(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const ra = interaction.fields.getTextInputValue('ra').replace(/\D/g, '');
-  const digito = interaction.fields.getTextInputValue('digito').trim().toUpperCase();
-  const uf = interaction.fields.getTextInputValue('uf').trim().toUpperCase();
+  const usuario = montarUsuario(interaction.fields.getTextInputValue('acesso'));
   const senha = interaction.fields.getTextInputValue('senha');
 
-  if (ra.length < 6 || ra.length > 12 || !/^[0-9A-Z]{1,2}$/.test(digito) || !/^[A-Z]{2}$/.test(uf)) {
-    return interaction.editReply('RA, dígito ou UF em formato inválido.');
+  if (!usuario) {
+    return interaction.editReply('Formato inválido. Use RA, dígito e UF juntos, como `123456789XSP`.');
   }
-  const usuario = ra.replace(/^0+/, '') + digito + uf;
+  if (!senha.trim()) return interaction.editReply('Informe a senha.');
 
   await sessoes.descartar(interaction.user.id);
   const cliente = sessoes.criar(interaction.user.id);
@@ -230,10 +232,23 @@ async function modalLoginEnvio(interaction) {
     await comPrazo(cliente.login(usuario, senha));
   } catch (falha) {
     await sessoes.descartar(interaction.user.id);
+    erro('Falha no login:', `${falha?.constructor?.name}: ${falha?.message}`);
     if (falha instanceof AuthenticationError) {
       return interaction.editReply('Login recusado pela plataforma. Confira RA, dígito, UF e senha.');
     }
-    return interaction.editReply('Não foi possível concluir o login agora. Tente em instantes.');
+    if (falha instanceof AccessError) {
+      return interaction.editReply('A plataforma pediu verificação ou negou acesso. Tente pelo site oficial e volte.');
+    }
+    if (falha instanceof UpstreamError) {
+      return interaction.editReply(`A plataforma não respondeu direito: ${falha.message}`);
+    }
+    if (falha instanceof ProtocolError) {
+      return interaction.editReply('Resposta inesperada da plataforma. Tente em instantes.');
+    }
+    if (falha?.name === 'TimeoutError' || falha?.message === 'timeout') {
+      return interaction.editReply('A plataforma demorou demais para responder. Tente de novo.');
+    }
+    return interaction.editReply('Falha inesperada no login. Veja o log do servidor.');
   }
   ultimoLogin.set(interaction.user.id, Date.now());
   return interaction.editReply('Sessão iniciada. Clique em **Usar o sistema** no painel.');
