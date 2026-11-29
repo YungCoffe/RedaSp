@@ -9,6 +9,7 @@ const {
   escapeMarkdown, escapeMentions, AttachmentBuilder, PermissionFlagsBits, ActivityType,
 } = require('discord.js');
 
+const api = require('./api');
 const gemini = require('./gemini');
 const sessoes = require('./sessoes');
 const {
@@ -573,8 +574,12 @@ varredura.unref();
 const porta = Number.parseInt(lerEnv('PORT'), 10) || 3000;
 
 const servidor = http.createServer((req, res) => {
-  res.writeHead(200, { 'content-type': 'text/plain' });
-  res.end('ok');
+  api.tratar(req, res).catch(() => {
+    try {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ erro: 'Falha inesperada.' }));
+    } catch { /* ignora */ }
+  });
 });
 
 servidor.on('error', (falha) => {
@@ -582,7 +587,7 @@ servidor.on('error', (falha) => {
 });
 
 servidor.listen(porta, '0.0.0.0', () => {
-  log(`Porta ${porta} aberta em 0.0.0.0`);
+  log(`Porta ${porta} aberta em 0.0.0.0 (painel web em /)`);
 });
 
 /* ---------- encerramento ---------- */
@@ -595,6 +600,7 @@ async function encerrar(motivo) {
   clearInterval(varredura);
   clearTimeout(vigia);
   servidor.close();
+  await api.fechar().catch(() => {});
   await sessoes.fecharTudo().catch(() => {});
   await client.destroy().catch(() => {});
   process.exit(0);
@@ -619,6 +625,7 @@ log([
   `PORT=${porta}`,
   `DISCORD_TOKEN=${token ? (formatoToken.test(token) ? 'presente' : 'presente (formato suspeito)') : 'AUSENTE'}`,
   `GEMINI_API_KEY=${lerEnv('GEMINI_API_KEY') ? 'presente' : 'AUSENTE'}`,
+  `API_TOKEN=${lerEnv('API_TOKEN') ? 'presente' : 'ausente'}`,
   `PANEL_CHANNEL_ID=${lerEnv('PANEL_CHANNEL_ID') || 'ausente'}`,
   `GUILD_ID=${lerEnv('GUILD_ID') || 'ausente'}`,
 ].join(' | '));
