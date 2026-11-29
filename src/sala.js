@@ -196,6 +196,14 @@ class SalaClient {
     return data;
   }
 
+  async chave(forcar = false) {
+    try {
+      return await this.keys.get(forcar);
+    } catch {
+      throw new UpstreamError('Chave de acesso da plataforma indisponível.');
+    }
+  }
+
   async login(user, senha) {
     if (!secret(user) || !secret(senha)) throw new AuthenticationError('Credenciais inválidas.');
     return this.serial(async () => {
@@ -204,7 +212,7 @@ class SalaClient {
       this.nick = null;
       this.jar.clear();
 
-      let resolvida = await this.keys.get(false);
+      let resolvida = await this.chave(false);
       for (let tentativa = 0; ; tentativa += 1) {
         try {
           const res = await fetch(SED, {
@@ -227,7 +235,7 @@ class SalaClient {
 
           if ((res.status === 401 || res.status === 403) && resolvida.cached && tentativa === 0) {
             this.keys.invalidate();
-            resolvida = await this.keys.get(true);
+            resolvida = await this.chave(true);
             continue;
           }
           if (res.status === 401 || res.status === 403) throw new AuthenticationError('Login recusado.');
