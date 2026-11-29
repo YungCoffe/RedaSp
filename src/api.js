@@ -41,6 +41,13 @@ function autorizado(req, url) {
   return crypto.timingSafeEqual(Buffer.from(enviado), Buffer.from(esperado));
 }
 
+function montarUsuario(bruto) {
+  const limpo = String(bruto || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const casada = /^(\d{6,12})([0-9A-Z])([A-Z]{2})$/.exec(limpo);
+  if (!casada) return null;
+  return casada[1].replace(/^0+/, '') + casada[2] + casada[3];
+}
+
 function chaveDe(user, senha) {
   const resumo = crypto.createHash('sha256').update(senha).digest('hex').slice(0, 32);
   return `${user}|${resumo}`;
@@ -74,13 +81,6 @@ async function clientePara(user, senha) {
   return { chave, cliente };
 }
 
-async function descartar(chave) {
-  const item = cache.get(chave);
-  if (!item) return;
-  cache.delete(chave);
-  await item.cliente.close().catch(() => {});
-}
-
 function credenciais(url, req, corpo) {
   let user = url.searchParams.get('user') || '';
   let senha = url.searchParams.get('senha') || '';
@@ -98,7 +98,8 @@ function credenciais(url, req, corpo) {
     user = user || String(corpo.user || '');
     senha = senha || String(corpo.senha || '');
   }
-  return { user: user.trim(), senha };
+  const montado = montarUsuario(user);
+  return { user: montado || user.trim(), senha };
 }
 
 function lerCorpo(req) {
@@ -252,7 +253,7 @@ button{cursor:pointer;background:#3b4cca;border-color:#3b4cca;font-weight:600;wi
 button.sec{background:#232634;border-color:#2c2f3d;font-weight:500}
 button:disabled{opacity:.5;cursor:default}
 .linha{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
-.linha>div{flex:1;min-width:110px}
+.linha>div{flex:1;min-width:140px}
 .aviso{padding:10px 12px;border-radius:8px;background:#3a1f22;border:1px solid #5c2b30;margin:12px 0;white-space:pre-wrap}
 .aviso.ok{background:#1c3325;border-color:#2a4d36}
 ul{list-style:none;padding:0;margin:0}
@@ -267,9 +268,7 @@ li small{display:block;color:#8a90a6;font-size:12px;margin-top:3px}
 <h1>Redações — Sala do Futuro</h1>
 
 <div class="linha">
-  <div><label>RA</label><input id="ra" inputmode="numeric"></div>
-  <div><label>Dígito</label><input id="digito" maxlength="2"></div>
-  <div><label>UF</label><input id="uf" maxlength="2"></div>
+  <div><label>RA + dígito + UF</label><input id="acesso" placeholder="123456789XSP"></div>
   <div><label>Senha</label><input id="senha" type="password"></div>
   <div><button id="entrar">Entrar</button></div>
 </div>
@@ -300,6 +299,13 @@ li small{display:block;color:#8a90a6;font-size:12px;margin-top:3px}
 const estado = { cred: null, atual: null };
 const token = new URLSearchParams(location.search).get('token') || '';
 const $ = (id) => document.getElementById(id);
+
+function montarUsuario(bruto) {
+  const limpo = String(bruto || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const casada = /^(\\d{6,12})([0-9A-Z])([A-Z]{2})$/.exec(limpo);
+  if (!casada) return null;
+  return casada[1].replace(/^0+/, '') + casada[2] + casada[3];
+}
 
 function parametros(extra) {
   const p = new URLSearchParams({ user: estado.cred.user, senha: estado.cred.senha });
@@ -334,11 +340,10 @@ function atualizarContagem() {
 $('texto').addEventListener('input', atualizarContagem);
 
 $('entrar').onclick = async () => {
-  const ra = $('ra').value.replace(/\\D/g, '');
-  const digito = $('digito').value.trim().toUpperCase();
-  const uf = $('uf').value.trim().toUpperCase();
-  if (ra.length < 6 || !digito || uf.length !== 2) return avisar('Preencha RA, dígito e UF.');
-  estado.cred = { user: ra.replace(/^0+/, '') + digito + uf, senha: $('senha').value };
+  const usuario = montarUsuario($('acesso').value);
+  if (!usuario) return avisar('Informe RA, dígito e UF juntos, como 123456789XSP.');
+  if (!$('senha').value) return avisar('Informe a senha.');
+  estado.cred = { user: usuario, senha: $('senha').value };
   ocupado(true);
   avisar('Entrando...', true);
   try {
@@ -428,7 +433,7 @@ $('salvar').onclick = async () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ titulo: $('titulo').value, texto: $('texto').value }),
     });
-    avisar('Rascunho salvo (' + d.metodo + ', id ' + (d.rascunhoId || '?') + '). Não é entrega final.' +
+    avisar('Rascunho salvo (' + d.metodo + ', id + (d.rascunhoId || '?') + '). Não é entrega final.' +
       (d.avisos.length ? ' ' + d.avisos.join(' ') : ''), true);
   } catch (e) {
     avisar('Falha: ' + e.message);
